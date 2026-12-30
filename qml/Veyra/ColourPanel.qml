@@ -23,7 +23,7 @@ ColumnLayout {
     property bool compact:false
     // The tab redraw staggers this column's cards (ProPage M31).
     readonly property Item sectionColumn:panel
-    readonly property var sectionCounts:[6,4,1,1,3,7,3,3]
+    readonly property var sectionCounts:[6,4,1,1,3,7,3,4]
     readonly property var sections:[qsTr("亮"),qsTr("颜色"),qsTr("曲线"),qsTr("混色器"),qsTr("颜色分级"),qsTr("校准"),"LUT",qsTr("效果")]
     readonly property var light:["exposure","contrast","highlights","shadows","whites","blacks"]
     readonly property var colour:["temperature","tint","vibrance","saturation"]
@@ -362,7 +362,7 @@ ColumnLayout {
                 Layout.fillWidth:true
                 visible:section.index===0||section.index===1||section.index===7
                 keys:section.index===0?panel.light:section.index===1?panel.colour:
-                    section.index===7?["texture","clarity","dehaze"]:[]
+                    section.index===7?["texture","clarity","dehaze","sharpen"]:[]
             }
             Text {
                 Layout.fillWidth:true;visible:section.index===1

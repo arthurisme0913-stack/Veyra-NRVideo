@@ -13,7 +13,7 @@ bool ColorDetailPass::prepare(ID3D12Device* device, ID3D12Resource* target)
     if (target == target_ && copy_ && uint32_t(desc.Width) == width_ && desc.Height == height_) return true;
     close();
     if (desc.Format != kFormat) {
-        veyra::log::warn("color-detail", std::format("target format {} is not RGBA16F; texture/clarity/dehaze skipped", unsigned(desc.Format)));
+        veyra::log::warn("color-detail", std::format("target format {} is not RGBA16F; texture/clarity/dehaze/sharpen skipped", unsigned(desc.Format)));
         return false;
     }
     width_ = uint32_t(desc.Width);
@@ -55,7 +55,7 @@ bool ColorDetailPass::prepare(ID3D12Device* device, ID3D12Resource* target)
     stager.stageSrv(lowA_.Get(), &srv, apply_.heap.Get(), 1);
     makeUav(device, target, kFormat, cpuHandleOf(apply_, 2));
     target_ = target;
-    veyra::log::info("color-detail", std::format("texture/clarity/dehaze pass {}x{} block={} low={}x{}",
+    veyra::log::info("color-detail", std::format("texture/clarity/dehaze/sharpen pass {}x{} block={} low={}x{}",
         width_, height_, block_, lowWidth_, lowHeight_));
     return true;
 }
@@ -107,7 +107,8 @@ bool ColorDetailPass::run(ID3D12GraphicsCommandList* list, StateTracker& tracker
     const float apply[12] = {std::bit_cast<float>(width_), std::bit_cast<float>(height_),
         std::bit_cast<float>(lowWidth_), std::bit_cast<float>(lowHeight_), float(block_), workingToScene,
         std::clamp(settings.texture / 100.0f, -1.0f, 1.0f), std::clamp(settings.clarity / 100.0f, -1.0f, 1.0f),
-        std::clamp(settings.dehaze / 100.0f, -1.0f, 1.0f), ring, 0, 0};
+        std::clamp(settings.dehaze / 100.0f, -1.0f, 1.0f), ring,
+        std::clamp(settings.sharpen / 100.0f, 0.0f, 1.0f), 0};
     apply_.bind(list, apply, gpuHandleOf(apply_, 0).ptr, gpuHandleOf(apply_, 2).ptr);
     list->Dispatch((width_ + 15) / 16, (height_ + 15) / 16, 1);
     tracker.uavBarrier(list, target);

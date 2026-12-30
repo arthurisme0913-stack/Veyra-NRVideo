@@ -12,7 +12,8 @@ public:
           fsrRcasPath_(std::filesystem::path(path_).concat(L".fsr-rcas")),
            smartSrPath_(std::filesystem::path(path_).concat(L".smart-sr")),
            nrEditingPath_(std::filesystem::path(path_).concat(L".nr-lab")),
-           amdVfgPath_(std::filesystem::path(path_).concat(L".amd-vfg")) {}
+           amdVfgPath_(std::filesystem::path(path_).concat(L".amd-vfg")),
+           colourSharpenPath_(std::filesystem::path(path_).concat(L".colour-sharpen")) {}
     bool load();
     bool save();
     bool put(std::wstring name,EnhancementSettings,bool replace=false);
@@ -25,7 +26,7 @@ public:
 private:
     static bool parse(const std::string&,std::vector<UserPreset>&,std::wstring&);
     std::string serialize()const;
-    std::filesystem::path path_,xessSrPath_,fsrRcasPath_,smartSrPath_,nrEditingPath_,amdVfgPath_;
+    std::filesystem::path path_,xessSrPath_,fsrRcasPath_,smartSrPath_,nrEditingPath_,amdVfgPath_,colourSharpenPath_;
     std::vector<UserPreset> entries_;
     std::wstring default_,error_;
     bool corrupt_=false;

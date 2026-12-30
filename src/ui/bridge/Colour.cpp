@@ -83,6 +83,7 @@ const ColourParam kColourParams[] = {
     {"texture",       "纹理",          "效果",    -100,   100,   1},
     {"clarity",       "清晰度",        "效果",    -100,   100,   1},
     {"dehaze",        "去朦胧",        "效果",    -100,   100,   1},
+    {"sharpen",       "锐化",          "效果",       0,   100,   1},
     {"temperature",   "色温（相对）",  "颜色",    -100,   100,   1},
     {"tint",          "色调",          "颜色",    -100,   100,   1},
     {"vibrance",      "自然饱和度",    "颜色",    -100,   100,   1},
@@ -111,6 +112,7 @@ float* colourScalar(engine::ColorSettings& c, const char* name) {
     if (n == "texture") return &c.texture;
     if (n == "clarity") return &c.clarity;
     if (n == "dehaze") return &c.dehaze;
+    if (n == "sharpen") return &c.sharpen;
     if (n == "temperature") return &c.temperature;
     if (n == "tint") return &c.tint;
     if (n == "vibrance") return &c.vibrance;
@@ -342,7 +344,7 @@ bool QmlPlayerBridge::resetColourGroup(int group){
     case 4:c.grading=d.grading;c.gradingBlending=d.gradingBlending;c.gradingBalance=0;break;
     case 5:c.calibrationShadowTint=0;c.calibrationHue=d.calibrationHue;c.calibrationSaturation=d.calibrationSaturation;break;
     case 6:c.clearLut();c.lutStrength=d.lutStrength;c.lutInputSpace=d.lutInputSpace;break;
-    case 7:c.texture=c.clarity=c.dehaze=0;break;
+    case 7:c.texture=c.clarity=c.dehaze=c.sharpen=0;break;
     default:return false;
     }
     if(group>=0&&group<7)c.groupBypassMask&=~(1u<<group);

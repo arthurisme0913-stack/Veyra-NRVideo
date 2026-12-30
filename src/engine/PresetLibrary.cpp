@@ -37,6 +37,9 @@ constexpr int kVfgOptionsPresetVersion = 36;
 constexpr int kVfgOptionsSessionVersion = 31;
 constexpr int kTuningPresetVersion = 37;
 constexpr int kSrOptionsSessionVersion = 32;
+// v38 / session v33 append the RCAS sharpen value to every colour block.
+constexpr int kColourSharpenPresetVersion = 38;
+constexpr int kColourSharpenSessionVersion = 33;
 
 bool hasSrOptions(const ChainGlobalSettings& g) {
     return g.vsrStrength != 100 || g.nisSharpness != 25;
@@ -113,6 +116,16 @@ bool hasNrTier(const EffectChain& chain) {
 
 bool configurationHasNrTier(const ChainConfiguration& config) {
     return hasNrTier(config.chain) || (config.editor && hasNrTier(config.editor->nodes));
+}
+
+bool hasColourSharpen(const EffectChain& chain) {
+    return std::any_of(chain.nodes.begin(), chain.nodes.begin() + chain.nodeCount, [](const auto& node) {
+        return node.type == EffectType::Color && node.color.sharpen != 0;
+    });
+}
+
+bool configurationHasColourSharpen(const ChainConfiguration& config) {
+    return hasColourSharpen(config.chain) || (config.editor && hasColourSharpen(config.editor->nodes));
 }
 
 bool hasHdrProtection(const EffectChain& chain) {
@@ -572,7 +585,7 @@ bool PresetLibrary::save() {
     // v22 (「自动」倍率标记, local) gets its own file; v21 is upstream's output-controls.
     // Stay on the newest sidecar even after removing its last preset.
     const auto fsrSrVerPath = fsrSrVerSidecar(base_);
-    const bool tuningFile=path_==tuningSidecar(base_)||data.starts_with("VEYRA_PRESET_LIBRARY 37\n");
+    const bool tuningFile=path_==tuningSidecar(base_)||data.starts_with("VEYRA_PRESET_LIBRARY 37\n")||data.starts_with("VEYRA_PRESET_LIBRARY 38\n");
     const bool vfgFile=path_==vfgOptionsSidecar(base_)||data.starts_with("VEYRA_PRESET_LIBRARY 36\n");
     const bool tierFile=path_==nrTierSidecar(base_)||data.starts_with("VEYRA_PRESET_LIBRARY 35\n");
     const bool compactFile=tuningFile||vfgFile||tierFile||path_==compactSidecar(base_);
@@ -1282,7 +1295,10 @@ std::string PresetLibrary::encodeEntries(const std::vector<PresetEntry>& entries
         return e.tuning || (e.globals && hasSrOptions(*e.globals)) ||
                (e.nodeConfiguration && configurationHasSrOptions(*e.nodeConfiguration));
     });
-    const int version=std::max(minimumVersion, extended?kTuningPresetVersion:vfgOptions?kVfgOptionsPresetVersion:
+    const bool colourSharpen=std::any_of(entries_.begin(),entries_.end(),[](const auto& e){
+        return e.color.sharpen!=0||hasColourSharpen(e.chain);
+    });
+    const int version=std::max(minimumVersion, colourSharpen?kColourSharpenPresetVersion:extended?kTuningPresetVersion:vfgOptions?kVfgOptionsPresetVersion:
         nrTier?kNrTierPresetVersion:hdrProtection?kHdrProtectionPresetVersion:fsrSrVer?kFsrSrVersionPresetVersion:amdVfg?kAmdVfgPresetVersion:nrEditing?kNrEditingPresetVersion:smart?29:rcas?28:xessSr?27:denoise?26:(individualModes||originalHalfRate||rife)?25:outputControls?21:dlaa?20:anySr?19:videoAi?18:dual?17:srStage?16:beauty?15:effects?14:nrModel?13:dlss?12:tuning?11:flow?10:correctionExtended?9:correction?8:vfg?7:rendering?6:globals?5:editor?4:layerSizes?3:multi?2:1);
     o << "VEYRA_PRESET_LIBRARY " << version << '\n' << std::quoted(utf8(defaultName_)) << ' ' << entries_.size() << '\n';
     for (const auto& e : entries_) {
@@ -1319,7 +1335,7 @@ std::string PresetLibrary::encodeEntries(const std::vector<PresetEntry>& entries
                 if(version>=kNrTierPresetVersion)o<<int(n.nr.antiFlicker)<<' ';
             }
             if (version>=2 && n.type == EffectType::Color) {
-                writeColorSettings(o, n.color, utf8(n.color.lutNameString()), version>=kNrEditingPresetVersion);
+                writeColorSettings(o, n.color, utf8(n.color.lutNameString()), version>=kNrEditingPresetVersion, version>=kColourSharpenPresetVersion);
                 o << ' ';
             }
             if (version>=14 && n.type == EffectType::AntiAliasing) {
@@ -1336,7 +1352,7 @@ std::string PresetLibrary::encodeEntries(const std::vector<PresetEntry>& entries
         }
         if (version >= 15) { writeBeautyDetection(o, e.chain.beautyDetection); o << ' '; }
         o << ' ';
-        writeColorSettings(o, e.color, utf8(e.color.lutNameString()), version>=kNrEditingPresetVersion);
+        writeColorSettings(o, e.color, utf8(e.color.lutNameString()), version>=kNrEditingPresetVersion, version>=kColourSharpenPresetVersion);
         if (version >= 4) {
             o << ' ' << e.nodeConfiguration.has_value();
             if (e.nodeConfiguration) {
@@ -1383,7 +1399,7 @@ bool PresetLibrary::parse(const std::string& data, std::vector<PresetEntry>& out
     size_t count = 0;
     // v23 adds region modes and the standalone v24 adds cadence value 6.
     // v25 combines both layouts and adds RIFE as a provider.
-    const int allowedVersion=maxVersion>0?std::min(maxVersion,kTuningPresetVersion):kTuningPresetVersion;
+    const int allowedVersion=maxVersion>0?std::min(maxVersion,kColourSharpenPresetVersion):kColourSharpenPresetVersion;
     if (!(in >> magic >> version) || magic != "VEYRA_PRESET_LIBRARY" || version < 1 || version > allowedVersion) {
         error = L"预设库格式或版本不支持"; return false;
     }
@@ -1486,7 +1502,7 @@ bool PresetLibrary::parse(const std::string& data, std::vector<PresetEntry>& out
             }
             if (version >= 2 && node.type == EffectType::Color) {
                 std::string lut;
-                if (!readColorSettings(in, node.color, lut, 19, version>=kNrEditingPresetVersion) ||
+                if (!readColorSettings(in, node.color, lut, 19, version>=kNrEditingPresetVersion, version>=kColourSharpenPresetVersion) ||
                     (!lut.empty() && !node.color.setLutName(wide(lut))) || !node.color.validate().empty()) {
                     error = L"预设库节点调色参数损坏"; return false;
                 }
@@ -1514,7 +1530,7 @@ bool PresetLibrary::parse(const std::string& data, std::vector<PresetEntry>& out
         std::string lut;
         // 19 is the current colour-block schema: it includes the per-section
         // bypass mask that the writer always emits.
-        if (!readColorSettings(in, e.color, lut, 19, version>=kNrEditingPresetVersion)) { error = L"预设库调色字段损坏"; return false; }
+        if (!readColorSettings(in, e.color, lut, 19, version>=kNrEditingPresetVersion, version>=kColourSharpenPresetVersion)) { error = L"预设库调色字段损坏"; return false; }
         if (!lut.empty() && !e.color.setLutName(wide(lut))) { error = L"预设库 LUT 名称非法"; return false; }
         if (auto problem = e.color.validate(); !problem.empty()) { error = L"预设库调色参数超出范围"; return false; }
         // v1 stores its only grade after the chain, not in the Color node.
@@ -1669,9 +1685,12 @@ std::string ChainSessionStore::encode(const ChainSession& session, bool forceNrE
     const bool nrEditing=forceNrEditing||std::any_of(session.configurations.begin(),session.configurations.end(),hasNrEditing);
     const bool hdrProtection=forceHdrProtection||std::any_of(session.configurations.begin(),session.configurations.end(),configurationHasHdrProtection);
     const bool nrTier=std::any_of(session.configurations.begin(),session.configurations.end(),configurationHasNrTier);
-    const bool srOptions=force.sr||std::any_of(session.configurations.begin(),session.configurations.end(),configurationHasSrOptions);
+    const bool colourSharpen=std::any_of(session.configurations.begin(),session.configurations.end(),configurationHasColourSharpen);
+    // A v33 colourSharpen session implies every earlier block, so the SR options
+    // that a v32+ reader always consumes must be written even at their defaults.
+    const bool srOptions=colourSharpen||force.sr||std::any_of(session.configurations.begin(),session.configurations.end(),configurationHasSrOptions);
     const bool vfgOptions=force.vfg||std::any_of(session.configurations.begin(),session.configurations.end(),configurationHasVfgOptions);
-    const int version = srOptions?kSrOptionsSessionVersion:vfgOptions?kVfgOptionsSessionVersion:
+    const int version = colourSharpen?kColourSharpenSessionVersion:srOptions?kSrOptionsSessionVersion:vfgOptions?kVfgOptionsSessionVersion:
         nrTier?kNrTierSessionVersion:hdrProtection?kHdrProtectionSessionVersion:fsrSrVer?kFsrSrVersionSessionVersion:amdVfg?kAmdVfgSessionVersion:nrEditing?kNrEditingSessionVersion:smart?24:rcas?23:xessSr?22:denoise?21:(individualModes||session.originalHalfRate||rife)?20:outputControls?16:dlaa?15:anySr?14:videoAi?13:dual?12:srStage?11:beauty?10:effects?9:nrModel?8:dlss?7:tuning?6:vfg?5:rendering?4:editor ? (editor->globals ? 3 : 2) : 1;
     out << "VEYRA_CHAIN_SESSION " << version << '\n' << int(session.active) << ' ' << session.initialized[0] << ' ' << session.initialized[1];
     if(version>=4)out<<' '<<bool(editor);
@@ -1733,14 +1752,14 @@ bool ChainSessionStore::decode(const std::string& data, ChainSession& session, S
     std::istringstream in(data); in.imbue(std::locale::classic());
     std::string magic, body; int version = 0, active = 0, list = 0, node = 0;
     if (!(in >> magic >> version >> active >> list >> node) || magic != "VEYRA_CHAIN_SESSION" ||
-        (version < 1 || version > kSrOptionsSessionVersion) || active < 0 || active > 1 || list != 1 || node < 0 || node > 1) return false;
+        (version < 1 || version > kColourSharpenSessionVersion) || active < 0 || active > 1 || list != 1 || node < 0 || node > 1) return false;
     int hasEditor=version>=2?1:0;
     if(version>=4&&(!(in>>hasEditor)||hasEditor<0||hasEditor>1))return false;
     ChainSession parsed; parsed.active = ChainMode(active); parsed.initialized = {true, node != 0};
     int original=version==19;
     if(version>=20&&(!(in>>original)||original<0||original>1))return false;
     parsed.originalHalfRate=original!=0;
-    const int presetVersion=version>=kNrTierSessionVersion?kNrTierPresetVersion:version>=kHdrProtectionSessionVersion?kHdrProtectionPresetVersion:version>=kFsrSrVersionSessionVersion?kFsrSrVersionPresetVersion:version>=kAmdVfgSessionVersion?kAmdVfgPresetVersion:version>=kNrEditingSessionVersion?kNrEditingPresetVersion:version==25?30:version>=24?29:version>=23?28:version>=22?27:version>=21?26:version>=20?25:version==18?23:version>=17?22:
+    const int presetVersion=version>=kColourSharpenSessionVersion?kColourSharpenPresetVersion:version>=kNrTierSessionVersion?kNrTierPresetVersion:version>=kHdrProtectionSessionVersion?kHdrProtectionPresetVersion:version>=kFsrSrVersionSessionVersion?kFsrSrVersionPresetVersion:version>=kAmdVfgSessionVersion?kAmdVfgPresetVersion:version>=kNrEditingSessionVersion?kNrEditingPresetVersion:version==25?30:version>=24?29:version>=23?28:version>=22?27:version>=21?26:version>=20?25:version==18?23:version>=17?22:
         version>=16?21:version>=15?20:version>=13?18:version>=10?15:version>=9?14:version>=8?13:11;
     for (auto& c : parsed.configurations) {
         int target, backend, flow, optical, half, policy;
@@ -1946,7 +1965,7 @@ bool ChainSessionStore::save(const ChainSession& session) {
     ChainSession checked;
     if (!decode(data, checked)) { error_ = L"模式会话编码校验失败，未保存"; return false; }
     // Keep older session files available for rollback.
-    const bool tuningFile=data.starts_with("VEYRA_CHAIN_SESSION 32\n");
+    const bool tuningFile=data.starts_with("VEYRA_CHAIN_SESSION 32\n")||data.starts_with("VEYRA_CHAIN_SESSION 33\n");
     const bool vfgFile=data.starts_with("VEYRA_CHAIN_SESSION 31\n");
     const bool tierFile=path_==nrTierSidecar(base_)||data.starts_with("VEYRA_CHAIN_SESSION 30\n");
     const bool compactFile=tuningFile||vfgFile||tierFile||path_==compactSidecar(base_);
