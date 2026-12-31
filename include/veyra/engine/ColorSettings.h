@@ -56,7 +56,8 @@ struct ColorSettings {
     float exposure=0,contrast=0,highlights=0,shadows=0,whites=0,blacks=0;
     // Presence. texture/clarity/dehaze are spatial and land in P2; they are part
     // of the model now so schema and UI do not need another format bump.
-    float texture=0,clarity=0,dehaze=0,vibrance=0,saturation=0;
+    // sharpen (0..100, RCAS-style edge sharpening) rides the same colour-detail pass.
+    float texture=0,clarity=0,dehaze=0,sharpen=0,vibrance=0,saturation=0;
     // Tone curve: parametric regions plus five point curves (0 RGB, 1 R, 2 G, 3 B,
     // 4 reserved for the luminance helper used by the UI preview).
     float paramHighlights=0,paramLights=0,paramDarks=0,paramShadows=0;
@@ -147,6 +148,7 @@ struct ColorSettings {
             }
         }
         if(!std::isfinite(lutStrength)||lutStrength<0||lutStrength>100)return "lut strength out of range";
+        if(!std::isfinite(sharpen)||sharpen<0||sharpen>100)return "colour sharpen out of range";
         if(lutInputSpace<kLutInputCineon||lutInputSpace>kLutInputPq)return "lut input space out of range";
         if(lutName.back()!=0)return "lut name missing terminator";
         for(wchar_t c:lutName){if(c==0)break;if(c<32||c==L'\\'||c==L'/'||c==L':')return "lut name contains invalid characters";}
@@ -158,7 +160,9 @@ struct ColorSettings {
 // of the on-disk format - never reorder without a new version. The stream is
 // narrow UTF-8 (PresetStore owns the wide/UTF-8 conversion of lutPath) so this
 // header stays free of platform includes.
-inline void writeColorSettings(std::ostream& out,const ColorSettings& c,const std::string& lutPathUtf8,bool placement=false){
+// `sharpen` appends the RCAS sharpen value after the placement flag (preset
+// store v46 / preset library v35 / colour look v3).
+inline void writeColorSettings(std::ostream& out,const ColorSettings& c,const std::string& lutPathUtf8,bool placement=false,bool sharpen=false){
     out<<(c.enabled?1:0)<<' '<<c.temperature<<' '<<c.tint<<' '<<c.exposure<<' '<<c.contrast<<' '<<c.highlights<<' '<<c.shadows<<' '<<c.whites<<' '<<c.blacks<<' '
        <<c.texture<<' '<<c.clarity<<' '<<c.dehaze<<' '<<c.vibrance<<' '<<c.saturation<<' '
        <<c.paramHighlights<<' '<<c.paramLights<<' '<<c.paramDarks<<' '<<c.paramShadows<<' '
@@ -180,11 +184,13 @@ inline void writeColorSettings(std::ostream& out,const ColorSettings& c,const st
     for(float v:c.calibrationHue)out<<' '<<v;
     for(float v:c.calibrationSaturation)out<<' '<<v;
     if(placement)out<<' '<<int(c.afterNr);
+    if(sharpen)out<<' '<<c.sharpen;
 }
 // `schemaVersion` is the *file* version: v18 files stop after the LUT reference,
 // v19 adds the per-section bypass mask. Callers pass their file's version so old
-// presets keep loading.
-inline bool readColorSettings(std::istream& in,ColorSettings& c,std::string& lutPathUtf8,int schemaVersion=19,bool placement=false){
+// presets keep loading. `sharpen` mirrors the write flag: the value follows the
+// placement flag and is absent from older files.
+inline bool readColorSettings(std::istream& in,ColorSettings& c,std::string& lutPathUtf8,int schemaVersion=19,bool placement=false,bool sharpen=false){
     int blackWhite=0,enabled=0;
     if(!(in>>enabled>>c.temperature>>c.tint>>c.exposure>>c.contrast>>c.highlights>>c.shadows>>c.whites>>c.blacks
         >>c.texture>>c.clarity>>c.dehaze>>c.vibrance>>c.saturation
@@ -207,6 +213,7 @@ inline bool readColorSettings(std::istream& in,ColorSettings& c,std::string& lut
     for(float& v:c.calibrationHue)if(!(in>>v))return false;
     for(float& v:c.calibrationSaturation)if(!(in>>v))return false;
     if(placement){int after=0;if(!(in>>after)||after<0||after>1)return false;c.afterNr=after!=0;}
+    if(sharpen&&!(in>>c.sharpen))return false;
     return c.validate().empty();
 }
 } // namespace veyra::engine

@@ -3,20 +3,22 @@
 #include "veyra/pipeline/GpuPassUtils.h"
 
 namespace veyra::pipeline {
-// The colour panel's 效果 group: 纹理 (texture), 清晰度 (clarity) and 去朦胧
-// (dehaze). They need the neighbourhood of a pixel, which the per-pixel grade
+// The colour panel's 效果 group: 纹理 (texture), 清晰度 (clarity), 去朦胧
+// (dehaze) and 锐化 (sharpen, RCAS-style edge sharpening). They need the
+// neighbourhood of a pixel, which the per-pixel grade
 // (ColorGrade.hlsli, fused into input conversion or ColorGradePass) cannot see,
 // so they run as a separate in-place pass right after the grade. Until
 // 2026-10-02 the three sliders were stored but nothing read them.
 //
 // Clarity and positive dehaze use downsampled block statistics and a separable
-// blur. Texture and negative dehaze can run the full-size apply directly from
-// a copy of the grade. The first non-zero value prepares the resources so
-// switching between these modes needs no graph rebuild.
+// blur. Texture, sharpen and negative dehaze can run the full-size apply
+// directly from a copy of the grade. The first non-zero value prepares the
+// resources so switching between these modes needs no graph rebuild.
 class ColorDetailPass {
 public:
     static bool wanted(const engine::ColorSettings& settings) {
-        return settings.enabled && (settings.texture != 0 || settings.clarity != 0 || settings.dehaze != 0);
+        return settings.enabled && (settings.texture != 0 || settings.clarity != 0 || settings.dehaze != 0
+            || settings.sharpen != 0);
     }
     // `target` is an RGBA16F texture the grade just wrote; it is read and
     // rewritten in place. `hdrWorking` selects scRGB working units.
